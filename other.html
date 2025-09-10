@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>8000 Image Grid with Hand Overlay</title>
+  <style>
+    :root{
+      --gap: 4px;        /* grid gap (unchanged) */
+      --cell-size: 4px;  /* will be overwritten by JS */
+    }
+
+    html,body{
+      height:100%;
+      margin:0;
+      padding:0;
+      background:#f7f7f7;
+      font-family: system-ui, sans-serif;
+      overflow:hidden; /* scrollbar chhupane ke liye */
+    }
+
+    /* Heading copied from new.html (same look & position) */
+    .heading {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      z-index: 10000; 
+      font-family: "Times New Roman", serif;
+      pointer-events: auto;
+    }
+
+    .heading h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: bold;
+      color: #0066cc;
+    }
+
+    .heading h2 {
+      margin: 4px 0 0;
+      font-size: 18px;
+      font-weight: bold;
+      color: #0066cc;
+    }
+
+    .heading p {
+      margin: 4px 0 0;
+      font-size: 16px;
+      font-weight: normal;
+      color: #555;
+    }
+
+    /* Container ab viewport bhar lega (side margins & top margin preserved) */
+    .container {
+      position: absolute;
+      inset: 0; /* full viewport */
+      padding: 90px 40px 0 40px; /* preserve previous margin-top:90px and side 40px */
+      box-sizing: border-box;
+      z-index: 1; /* Grid background layer */
+      pointer-events: auto; /* images need pointer events for hover popup */
+    }
+
+    /* Grid fills the padded area using calculated fixed cell sizes */
+    .grid {
+      width: 100%;
+      height: calc(100% - 90px); /* account for top padding */
+      display: grid;
+      grid-template-columns: repeat(auto-fill, var(--cell-size));
+      grid-auto-rows: var(--cell-size);
+      gap: var(--gap);
+      align-content: start; /* grid starts from top inside container */
+      justify-content: center; /* center horizontally if tiny remainder */
+      box-sizing: border-box;
+      pointer-events: auto; /* images will capture pointer events */
+    }
+
+    .grid img {
+      width: var(--cell-size);
+      height: var(--cell-size);
+      object-fit: cover;
+      display:block;
+      border-radius: 50%; /* circle shape preserved */
+      box-shadow: 0 0 1px rgba(0,0,0,0.3);
+      user-select: none;
+      -webkit-user-drag: none;
+      cursor: pointer;
+    }
+
+    /* Fullscreen hand image sabse upar */
+    .bg-img {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: fill; /* as requested */
+      z-index: 9999; /* sabse upar (heading z-index is 10000 so heading appears above) */
+      pointer-events: none; /* clicks block nahi karega */
+    }
+
+    /* Popup style (hover enlarge) - no close button */
+    .popup {
+      position: fixed;
+      display: none;
+      z-index: 10001; /* above hand & heading */
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid rgba(255,255,255,0.9);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+      background: rgba(255,255,255,0.95);
+      width: clamp(220px, 35vw, 700px);
+      max-height: 80vh;
+      pointer-events: none; /* keep pointer events on grid so hover stays consistent */
+      transition: transform 120ms ease, opacity 120ms ease;
+      transform-origin: top left;
+      opacity: 0;
+    }
+
+    .popup.show {
+      opacity: 1;
+      transform: scale(1.02);
+      /* pointer-events remains none since no close button is present */
+    }
+
+    .popup img {
+      width: 100%;
+      height: auto;
+      display: block;
+      object-fit: contain; /* preserve aspect ratio */
+      user-select: none;
+      -webkit-user-drag: none;
+      border-radius: 8px;
+    }
+
+    .popup-inner {
+      position: relative;
+      padding: 6px;
+      box-sizing: border-box;
+      background: #fff;
+    }
+
+    /* Responsive safeguard: agar cell size bahut chhoti ho to minimum set kar do */
+    @media (max-width: 320px) {
+      :root { --gap: 3px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Heading added (same as new.html) -->
+  <div class="heading">
+    <h1>Power of Vet</h1>
+    <h2>World’s Largest Awareness Drive</h2>
+    <p>Safeguarding the Ecosystem</p>
+  </div>
+
+  <div class="container">
+    <div id="grid" class="grid" aria-hidden="true"></div>
+  </div>
+
+  <!-- Overlay image -->
+  <img src="hand.png" alt="Hand Overlay" class="bg-img">
+
+  <!-- Popup container (for hover enlarge) - close button removed -->
+  <div id="popup" class="popup" aria-hidden="true">
+    <div class="popup-inner">
+      <img id="popupImg" src="" alt="Enlarged Image">
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const TOTAL = 8000;
+      const grid = document.getElementById('grid');
+      const container = document.querySelector('.container');
+      const GAP = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 4;
+      let imgsCreated = false;
+
+      // Popup elements
+      const popup = document.getElementById('popup');
+      const popupImg = document.getElementById('popupImg');
+
+      // Create image elements once (improves reflows on resize)
+      function createImagesIfNeeded(){
+        if(imgsCreated) return;
+        const frag = document.createDocumentFragment();
+        for(let i=1;i<=TOTAL;i++){
+          const url = `images/${i}.png`;
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = `Image ${i}`;
+          img.loading = 'lazy';
+          img.setAttribute('draggable','false');
+
+          // --- Hover popup behaviour (mouse move shows popup that follows cursor) ---
+          img.addEventListener('mousemove', (e) => {
+            // set image src first
+            if (popupImg.src !== url) {
+              popupImg.src = url;
+            }
+
+            // show popup
+            if (!popup.classList.contains('show')) {
+              popup.style.display = 'block';
+              // force reflow before adding class to trigger transition
+              void popup.offsetWidth;
+              popup.classList.add('show');
+              popup.setAttribute('aria-hidden', 'false');
+            }
+
+            const offsetX = 18; // distance from cursor (x)
+            const offsetY = 18; // distance from cursor (y)
+
+            // compute desired position
+            let popupX = e.clientX + offsetX;
+            let popupY = e.clientY + offsetY;
+
+            // get popup size (may be 0 if image hasn't loaded yet) — fallback to computed dimensions after it's shown
+            const pw = popup.offsetWidth || Math.min(window.innerWidth * 0.4, 500);
+            const ph = popup.offsetHeight || Math.min(window.innerHeight * 0.4, 400);
+
+            // ensure popup doesn't overflow right/bottom edges
+            const padding = 10;
+            const maxX = window.innerWidth - pw - padding;
+            const maxY = window.innerHeight - ph - padding;
+
+            if (popupX > maxX) popupX = Math.max(padding, e.clientX - pw - offsetX);
+            if (popupY > maxY) popupY = Math.max(padding, e.clientY - ph - offsetY);
+
+            // ensure popup not go off left/top
+            if (popupX < padding) popupX = padding;
+            if (popupY < padding) popupY = padding;
+
+            popup.style.left = `${popupX}px`;
+            popup.style.top = `${popupY}px`;
+          });
+
+          // hide on leave (popup will automatically hide when pointer leaves the small image)
+          img.addEventListener('mouseleave', () => {
+            popup.classList.remove('show');
+            popup.setAttribute('aria-hidden', 'true');
+            // small delay to allow transition
+            setTimeout(() => {
+              if (!popup.classList.contains('show')) {
+                popup.style.display = 'none';
+              }
+            }, 120);
+          });
+
+          frag.appendChild(img);
+        }
+        grid.appendChild(frag);
+        imgsCreated = true;
+      }
+
+      // Compute columns/rows and set --cell-size so that the grid fills the available padded space
+      function computeGrid(){
+        // available width and height inside container padding
+        const rect = container.getBoundingClientRect();
+        const availW = rect.width;
+        const availH = rect.height;
+
+        // If zero (not yet visible), postpone
+        if(availW <= 0 || availH <= 0) return;
+
+        // approximate columns using solving:
+        // cols * rows = TOTAL  and cols/rows = availW/availH => cols^2 = TOTAL * (availW/availH)
+        const aspect = availW / availH;
+        let cols = Math.round(Math.sqrt(TOTAL * aspect));
+        if(cols < 1) cols = 1;
+
+        // compute rows and deduce cell sizes using gaps
+        let rows = Math.ceil(TOTAL / cols);
+
+        // compute candidate cell sizes based on width and height constraints (accounting gaps)
+        const totalGapW = Math.max(0, (cols - 1)) * GAP;
+        const totalGapH = Math.max(0, (rows - 1)) * GAP;
+
+        let cellW = Math.floor((availW - totalGapW) / cols);
+        let cellH = Math.floor((availH - totalGapH) / rows);
+
+        // pick the smaller so both fit
+        let cell = Math.max(2, Math.min(cellW, cellH)); // minimum 2px safeguard
+
+        // It's possible that because of rounding we can fit more columns — adjust greedily:
+        while(true){
+          const testCols = cols + 1;
+          const testTotalGapW = Math.max(0, testCols - 1) * GAP;
+          const testCellW = Math.floor((availW - testTotalGapW) / testCols);
+          const testRows = Math.ceil(TOTAL / testCols);
+          const testTotalGapH = Math.max(0, testRows - 1) * GAP;
+          const testCellH = Math.floor((availH - testTotalGapH) / testRows);
+          const testCell = Math.min(testCellW, testCellH);
+          if(testCell >= cell && testCell >= 2){
+            cols = testCols;
+            rows = testRows;
+            cell = testCell;
+          } else break;
+        }
+
+        // Final safety clamp: don't let cols exceed TOTAL
+        cols = Math.min(cols, TOTAL);
+        rows = Math.ceil(TOTAL / cols);
+
+        // Apply CSS variables
+        document.documentElement.style.setProperty('--cell-size', cell + 'px');
+        // update grid-template-columns explicitly to prevent fractional distribution issues
+        grid.style.gridTemplateColumns = `repeat(${cols}, ${cell}px)`;
+        grid.style.gridAutoRows = `${cell}px`;
+
+        // ensure images exist
+        createImagesIfNeeded();
+      }
+
+      // Debounce resize
+      let rTimer = null;
+      function handleResize(){
+        if(rTimer) cancelAnimationFrame(rTimer);
+        rTimer = requestAnimationFrame(() => {
+          computeGrid();
+          rTimer = null;
+        });
+      }
+
+      // prevent accidental drag of popup image
+      popupImg.addEventListener('dragstart', (e) => e.preventDefault());
+
+      // Initial run after DOM loaded
+      window.addEventListener('load', () => {
+        computeGrid();
+      });
+
+      // On resize/orientation change recompute
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', handleResize);
+
+      // In case content is injected later or images folder not ready, recompute a bit later as well
+      setTimeout(computeGrid, 300);
+      setTimeout(computeGrid, 1000);
+    })();
+  </script>
+
+</body>
+</html>

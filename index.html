@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>8000 Image Grid with Hand Overlay</title>
+  <style>
+    :root{
+      --gap: 4px;
+      --cell-size: 4px;
+    }
+
+    html,body{
+      height:100%;
+      margin:0;
+      padding:0;
+      background:#f7f7f7;
+      font-family: system-ui, sans-serif;
+      overflow:hidden;
+    }
+
+    .heading {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      z-index: 10000;
+      font-family: "Times New Roman", serif;
+      pointer-events: auto;
+    }
+    .heading h1 { margin: 0; font-size: 28px; font-weight: bold; color: #0066cc; }
+    .heading h2 { margin: 4px 0 0; font-size: 18px; font-weight: bold; color: #0066cc; }
+    .heading p  { margin: 4px 0 0; font-size: 16px; font-weight: normal; color: #555; }
+
+    .container {
+      position: absolute;
+      inset: 0;
+      padding: 90px 40px 0 40px;
+      box-sizing: border-box;
+      z-index: 1;
+      pointer-events: auto;
+    }
+
+    .grid {
+      width: 100%;
+      height: calc(100% - 90px);
+      display: grid;
+      grid-template-columns: repeat(auto-fill, var(--cell-size));
+      grid-auto-rows: var(--cell-size);
+      gap: var(--gap);
+      align-content: start;
+      justify-content: center;
+      box-sizing: border-box;
+      pointer-events: auto;
+    }
+
+    .grid img {
+      width: var(--cell-size);
+      height: var(--cell-size);
+      object-fit: cover;
+      display:block;
+      border-radius: 50%;
+      box-shadow: 0 0 1px rgba(0,0,0,0.3);
+      user-select: none;
+      -webkit-user-drag: none;
+      cursor: pointer;
+    }
+
+    .bg-img {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: fill;
+      z-index: 9999;
+      pointer-events: none;
+    }
+
+    /* Popup (no close button) */
+    .popup {
+      position: fixed;
+      display: none;
+      z-index: 10001;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid rgba(255,255,255,0.9);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+      background: rgba(255,255,255,0.95);
+      width: clamp(220px, 35vw, 700px);
+      max-height: 80vh;
+      pointer-events: none;
+      transition: transform 120ms ease, opacity 120ms ease;
+      transform-origin: top left;
+      opacity: 0;
+    }
+    .popup.show { opacity: 1; transform: scale(1.02); }
+    .popup img { width: 100%; height: auto; display: block; object-fit: contain; user-select: none; -webkit-user-drag: none; border-radius: 8px; }
+    .popup-inner { position: relative; padding: 6px; box-sizing: border-box; background: #fff; }
+
+    @media (max-width: 320px) { :root { --gap: 3px; } }
+  </style>
+</head>
+<body>
+
+  <div class="heading">
+    <h1>Power of Vet</h1>
+    <h2>World’s Largest Awareness Drive</h2>
+    <p>Safeguarding the Ecosystem</p>
+  </div>
+
+  <div class="container">
+    <div id="grid" class="grid" aria-hidden="true"></div>
+  </div>
+
+  <!-- Overlay image -->
+  <img src="hand.png" alt="Hand Overlay" class="bg-img">
+
+  <!-- Popup container (for hover enlarge) -->
+  <div id="popup" class="popup" aria-hidden="true">
+    <div class="popup-inner">
+      <img id="popupImg" src="" alt="Enlarged Image">
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const TOTAL = 8000;
+      const grid = document.getElementById('grid');
+      const container = document.querySelector('.container');
+      const GAP = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 4;
+      let imgsCreated = false;
+
+      // Popup & hand canvas
+      const popup = document.getElementById('popup');
+      const popupImg = document.getElementById('popupImg');
+
+      // Offscreen canvas to sample hand.png alpha
+      const handImg = new Image();
+      handImg.src = 'hand.png';
+      // If hand.png served cross-origin, you may need CORS headers and uncomment next line:
+      // handImg.crossOrigin = 'anonymous';
+
+      const handCanvas = document.createElement('canvas');
+      const handCtx = handCanvas.getContext('2d');
+      let handReady = false;
+      const DPR = window.devicePixelRatio || 1;
+
+      function drawHandToCanvas(){
+        if(!handImg.complete || handImg.naturalWidth === 0) return;
+        // make canvas match viewport multiplied by DPR for accurate sampling
+        const w = Math.max(1, Math.floor(window.innerWidth * DPR));
+        const h = Math.max(1, Math.floor(window.innerHeight * DPR));
+        handCanvas.width = w;
+        handCanvas.height = h;
+        try {
+          // draw scaled to viewport (object-fit: fill behavior)
+          handCtx.clearRect(0,0,w,h);
+          handCtx.drawImage(handImg, 0, 0, handImg.naturalWidth, handImg.naturalHeight, 0, 0, w, h);
+          handReady = true;
+        } catch (err) {
+          // if canvas is tainted due to CORS, we won't be able to sample pixels.
+          console.warn('hand canvas draw error (CORS/taint?):', err);
+          handReady = false;
+        }
+      }
+
+      handImg.addEventListener('load', () => {
+        drawHandToCanvas();
+      });
+
+      // Also redraw on resize/orientation change
+      window.addEventListener('resize', () => {
+        drawHandToCanvas();
+      });
+      window.addEventListener('orientationchange', () => {
+        // small delay to let sizes settle
+        setTimeout(drawHandToCanvas, 120);
+      });
+
+      // helper: returns true if hand.png is transparent at viewport coordinate (clientX, clientY)
+      function isHandPixelTransparent(clientX, clientY){
+        if(!handReady) return true; // if cannot sample, fallback to allow popup (or choose false to block)
+        const x = Math.floor(clientX * DPR);
+        const y = Math.floor(clientY * DPR);
+        // bounds clamp
+        if(x < 0 || y < 0 || x >= handCanvas.width || y >= handCanvas.height) return true;
+        try {
+          const data = handCtx.getImageData(x, y, 1, 1).data;
+          // data[3] is alpha 0-255
+          return data[3] === 0;
+        } catch (err) {
+          // if getImageData fails (tainted), fallback to allow popup
+          console.warn('getImageData failed:', err);
+          return true;
+        }
+      }
+
+      function showPopupAt(url, clientX, clientY){
+        if (popupImg.src !== url) popupImg.src = url;
+        if (!popup.classList.contains('show')){
+          popup.style.display = 'block';
+          void popup.offsetWidth;
+          popup.classList.add('show');
+          popup.setAttribute('aria-hidden', 'false');
+        }
+        const offsetX = 18;
+        const offsetY = 18;
+        let popupX = clientX + offsetX;
+        let popupY = clientY + offsetY;
+        const pw = popup.offsetWidth || Math.min(window.innerWidth * 0.4, 500);
+        const ph = popup.offsetHeight || Math.min(window.innerHeight * 0.4, 400);
+        const padding = 10;
+        const maxX = window.innerWidth - pw - padding;
+        const maxY = window.innerHeight - ph - padding;
+        if (popupX > maxX) popupX = Math.max(padding, clientX - pw - offsetX);
+        if (popupY > maxY) popupY = Math.max(padding, clientY - ph - offsetY);
+        if (popupX < padding) popupX = padding;
+        if (popupY < padding) popupY = padding;
+        popup.style.left = `${popupX}px`;
+        popup.style.top = `${popupY}px`;
+      }
+
+      function hidePopup(){
+        if(popup.classList.contains('show')){
+          popup.classList.remove('show');
+          popup.setAttribute('aria-hidden', 'true');
+          setTimeout(() => {
+            if (!popup.classList.contains('show')) {
+              popup.style.display = 'none';
+            }
+          }, 120);
+        } else {
+          // ensure hidden
+          popup.style.display = 'none';
+          popup.setAttribute('aria-hidden', 'true');
+        }
+      }
+
+      // Create images
+      function createImagesIfNeeded(){
+        if(imgsCreated) return;
+        const frag = document.createDocumentFragment();
+        for(let i=1;i<=TOTAL;i++){
+          const url = `images/${i}.png`;
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = `Image ${i}`;
+          img.loading = 'lazy';
+          img.setAttribute('draggable','false');
+
+          // mousemove: only show popup if pointer is over a transparent pixel of hand.png
+          img.addEventListener('mousemove', (e) => {
+            // If hand canvas ready, check pixel; if not ready, fallback to previous behavior (show)
+            const allow = isHandPixelTransparent(e.clientX, e.clientY);
+            if (!allow) {
+              // pointer is over opaque part of hand.png -> do NOT show popup
+              hidePopup();
+              return;
+            }
+            // show popup for this image at cursor
+            showPopupAt(url, e.clientX, e.clientY);
+          });
+
+          // hide on leave
+          img.addEventListener('mouseleave', () => {
+            hidePopup();
+          });
+
+          frag.appendChild(img);
+        }
+        grid.appendChild(frag);
+        imgsCreated = true;
+      }
+
+      // Compute grid layout (same as before)
+      function computeGrid(){
+        const rect = container.getBoundingClientRect();
+        const availW = rect.width;
+        const availH = rect.height;
+        if(availW <= 0 || availH <= 0) return;
+        const aspect = availW / availH;
+        let cols = Math.round(Math.sqrt(TOTAL * aspect));
+        if(cols < 1) cols = 1;
+        let rows = Math.ceil(TOTAL / cols);
+        const totalGapW = Math.max(0, (cols - 1)) * GAP;
+        const totalGapH = Math.max(0, (rows - 1)) * GAP;
+        let cellW = Math.floor((availW - totalGapW) / cols);
+        let cellH = Math.floor((availH - totalGapH) / rows);
+        let cell = Math.max(2, Math.min(cellW, cellH));
+        while(true){
+          const testCols = cols + 1;
+          const testTotalGapW = Math.max(0, testCols - 1) * GAP;
+          const testCellW = Math.floor((availW - testTotalGapW) / testCols);
+          const testRows = Math.ceil(TOTAL / testCols);
+          const testTotalGapH = Math.max(0, testRows - 1) * GAP;
+          const testCellH = Math.floor((availH - testTotalGapH) / testRows);
+          const testCell = Math.min(testCellW, testCellH);
+          if(testCell >= cell && testCell >= 2){
+            cols = testCols;
+            rows = testRows;
+            cell = testCell;
+          } else break;
+        }
+        cols = Math.min(cols, TOTAL);
+        rows = Math.ceil(TOTAL / cols);
+        document.documentElement.style.setProperty('--cell-size', cell + 'px');
+        grid.style.gridTemplateColumns = `repeat(${cols}, ${cell}px)`;
+        grid.style.gridAutoRows = `${cell}px`;
+        createImagesIfNeeded();
+      }
+
+      // Resize debounce
+      let rTimer = null;
+      function handleResize(){
+        if(rTimer) cancelAnimationFrame(rTimer);
+        rTimer = requestAnimationFrame(() => {
+          computeGrid();
+          drawHandToCanvas();
+          rTimer = null;
+        });
+      }
+
+      // prevent accidental drag of popup image
+      popupImg.addEventListener('dragstart', (e) => e.preventDefault());
+
+      // initial actions
+      window.addEventListener('load', () => {
+        computeGrid();
+        drawHandToCanvas();
+      });
+
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', handleResize);
+
+      // safety timeouts
+      setTimeout(computeGrid, 300);
+      setTimeout(computeGrid, 1000);
+      setTimeout(drawHandToCanvas, 500);
+    })();
+  </script>
+
+</body>
+</html>
